@@ -184,14 +184,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $studentId = (int)$pdo->lastInsertId();
                 $inscription = $pdo->prepare(
-                    'INSERT INTO inscriptions (student_id, parcours_id, annee_academique, niveau)
-                     VALUES (:student_id, :parcours_id, :annee_academique, :niveau)'
+                    'INSERT INTO inscriptions (student_id, parcours_id, annee_academique, niveau, type_inscription)
+                     VALUES (:student_id, :parcours_id, :annee_academique, :niveau, :type_inscription)'
                 );
                 $inscription->execute([
                     'student_id' => $studentId,
                     'parcours_id' => $parcoursId,
                     'annee_academique' => currentAcademicYear(),
-                    'niveau' => $niveau ?: null
+                    'niveau' => $niveau ?: null,
+                    'type_inscription' => 'inscription'
                 ]);
                 $pdo->commit();
 

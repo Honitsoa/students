@@ -6,6 +6,11 @@ require_once '../includes/student_helpers.php';
 
 $titre = 'Inscriptions annuelles';
 $erreur = '';
+$anneeSaisie = currentAcademicYear();
+$etudiantSaisi = '';
+$parcoursSaisi = '';
+$niveauSaisi = '';
+$typeInscriptionSaisi = '';
 
 function e($value): string
 {
@@ -18,11 +23,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $parcoursId = filter_var($_POST['parcours_id'] ?? null, FILTER_VALIDATE_INT);
     $annee = is_string($_POST['annee_academique'] ?? null) ? trim($_POST['annee_academique']) : '';
     $niveau = is_string($_POST['niveau'] ?? null) ? trim($_POST['niveau']) : '';
+    $typeInscription = is_string($_POST['type_inscription'] ?? null)
+        ? trim($_POST['type_inscription'])
+        : '';
+    $anneeSaisie = $annee;
+    $etudiantSaisi = is_string($_POST['student_id'] ?? null) ? $_POST['student_id'] : '';
+    $parcoursSaisi = is_string($_POST['parcours_id'] ?? null) ? $_POST['parcours_id'] : '';
+    $niveauSaisi = $niveau;
+    $typeInscriptionSaisi = $typeInscription;
+    $anneeValide = preg_match('/^(\d{4})-(\d{4})$/', $annee, $anneeParts)
+        && (int)$anneeParts[2] === (int)$anneeParts[1] + 1;
 
-    if (!$studentId || !$parcoursId || !preg_match('/^\d{4}-\d{4}$/', $annee)) {
+    if (!$studentId || !$parcoursId || !$anneeValide) {
         $erreur = 'Sélectionnez un étudiant, un parcours et une année académique valide.';
     } elseif ($niveau !== '' && !in_array($niveau, ['L1', 'L2', 'L3', 'M1', 'M2'], true)) {
         $erreur = 'Le niveau sélectionné est invalide.';
+    } elseif (!in_array($typeInscription, ['inscription', 'reinscription'], true)) {
+        $erreur = 'Choisissez un type d’opération valide.';
     } else {
         try {
             $pdo->beginTransaction();
@@ -32,6 +49,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('L’étudiant sélectionné est introuvable.');
             }
 
+            $existingEnrollment = $pdo->prepare(
+                'SELECT id FROM inscriptions
+                 WHERE student_id = :student_id AND annee_academique = :annee
+                 LIMIT 1 FOR UPDATE'
+            );
+            $existingEnrollment->execute(['student_id' => $studentId, 'annee' => $annee]);
+            if ($existingEnrollment->fetch()) {
+                throw new RuntimeException(
+                    'Cet étudiant est déjà inscrit pour l’année académique ' . $annee . '. Choisissez une année disponible.'
+                );
+            }
+
             $pathway = $pdo->prepare('SELECT id FROM parcours WHERE id = :id');
             $pathway->execute(['id' => $parcoursId]);
             if (!$pathway->fetch()) {
@@ -39,14 +68,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $insert = $pdo->prepare(
-                'INSERT INTO inscriptions (student_id, parcours_id, annee_academique, niveau)
-                 VALUES (:student_id, :parcours_id, :annee, :niveau)'
+                'INSERT INTO inscriptions (student_id, parcours_id, annee_academique, niveau, type_inscription)
+                 VALUES (:student_id, :parcours_id, :annee, :niveau, :type_inscription)'
             );
             $insert->execute([
                 'student_id' => $studentId,
                 'parcours_id' => $parcoursId,
                 'annee' => $annee,
-                'niveau' => $niveau ?: null
+                'niveau' => $niveau ?: null,
+                'type_inscription' => $typeInscription
             ]);
 
             $update = $pdo->prepare('UPDATE students SET parcours_id = :parcours_id, niveau = :niveau WHERE id = :id');
@@ -57,7 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             $pdo->commit();
 
-            header('Location: inscriptions.php?succes=1');
+            header('Location: inscriptions.php?succes=1&type=' . urlencode($typeInscription));
             exit;
         } catch (RuntimeException $exception) {
             if ($pdo->inTransaction()) {
@@ -77,14 +107,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 try {
-    $students = $pdo->query('SELECT id, numero_matricule, nom, prenom FROM students ORDER BY nom, prenom')->fetchAll();
+    $students = $pdo->query(
+        'SELECT id, numero_matricule, nom, prenom FROM students ORDER BY nom, prenom'
+    )->fetchAll();
     $pathways = $pdo->query(
         'SELECT p.id, p.nom, d.nom AS departement FROM parcours p
          JOIN departements d ON d.id = p.departement_id ORDER BY d.nom, p.nom'
     )->fetchAll();
+    $anneesInscriptionParEtudiant = [];
+    foreach ($pdo->query('SELECT student_id, annee_academique FROM inscriptions') as $inscriptionExistante) {
+        $anneesInscriptionParEtudiant[(string)$inscriptionExistante['student_id']][] = $inscriptionExistante['annee_academique'];
+    }
 
     $search = trim(is_string($_GET['q'] ?? null) ? $_GET['q'] : '');
-    $sql = 'SELECT i.annee_academique, i.date_inscription, i.niveau, s.id AS student_id,
+    $sql = 'SELECT i.annee_academique, i.date_inscription, i.niveau, i.type_inscription, s.id AS student_id,
                    s.numero_matricule, s.nom, s.prenom, p.nom AS parcours, d.nom AS departement
             FROM inscriptions i
             JOIN students s ON s.id = i.student_id
@@ -103,6 +139,22 @@ try {
         $stmt->execute();
     }
     $inscriptions = $stmt->fetchAll();
+
+    $anneeCourante = currentAcademicYear();
+    preg_match('/^(\d{4})-(\d{4})$/', $anneeCourante, $anneeCouranteParts);
+    $anneeDepart = (int)$anneeCouranteParts[1];
+    $anneesDisponibles = [];
+    foreach ($students as $student) {
+        $anneeCandidate = $anneeDepart;
+        $anneesEtudiant = $anneesInscriptionParEtudiant[(string)$student['id']] ?? [];
+        do {
+            $anneeProposee = sprintf('%04d-%04d', $anneeCandidate, $anneeCandidate + 1);
+            if (in_array($anneeProposee, $anneesEtudiant, true)) {
+                $anneeCandidate++;
+            }
+        } while (in_array($anneeProposee, $anneesEtudiant, true));
+        $anneesDisponibles[(string)$student['id']] = $anneeProposee;
+    }
 } catch (PDOException $exception) {
     error_log($exception->getMessage());
     http_response_code(500);
@@ -121,7 +173,10 @@ require_once '../includes/header.php';
 </section>
 
 <?php if (isset($_GET['succes'])): ?>
-    <div class="alert-success">Inscription enregistrée. Le matricule de l’étudiant a été conservé.</div>
+    <div class="alert-success">
+        <?= ($_GET['type'] ?? '') === 'reinscription' ? 'Réinscription enregistrée.' : 'Inscription enregistrée.' ?>
+        Le matricule de l’étudiant a été conservé.
+    </div>
 <?php endif; ?>
 <?php if ($erreur !== ''): ?>
     <div class="alert-error"><?= e($erreur) ?></div>
@@ -139,7 +194,8 @@ require_once '../includes/header.php';
             <select id="student_id" name="student_id" required>
                 <option value="">Choisir un étudiant</option>
                 <?php foreach ($students as $student): ?>
-                    <option value="<?= (int)$student['id'] ?>">
+                    <option value="<?= (int)$student['id'] ?>"
+                        <?= $etudiantSaisi === (string)$student['id'] ? 'selected' : '' ?>>
                         <?= e($student['numero_matricule'] . ' — ' . $student['nom'] . ' ' . $student['prenom']) ?>
                     </option>
                 <?php endforeach; ?>
@@ -148,24 +204,40 @@ require_once '../includes/header.php';
         <div class="form-group">
             <label for="annee_academique">Année académique</label>
             <input id="annee_academique" name="annee_academique" required pattern="\d{4}-\d{4}"
-                   value="<?= e(currentAcademicYear()) ?>" placeholder="2026-2027">
+                   value="<?= e($anneeSaisie) ?>" placeholder="2026-2027" aria-describedby="annee-help">
+            <small id="annee-help" class="field-help" aria-live="polite">
+                Choisissez un étudiant pour proposer sa prochaine année académique disponible.
+            </small>
         </div>
         <div class="form-group">
             <label for="parcours_id">Parcours de cette année</label>
             <select id="parcours_id" name="parcours_id" required>
                 <option value="">Choisir un parcours</option>
                 <?php foreach ($pathways as $pathway): ?>
-                    <option value="<?= (int)$pathway['id'] ?>"><?= e($pathway['departement'] . ' — ' . $pathway['nom']) ?></option>
+                    <option value="<?= (int)$pathway['id'] ?>"
+                        <?= $parcoursSaisi === (string)$pathway['id'] ? 'selected' : '' ?>>
+                        <?= e($pathway['departement'] . ' — ' . $pathway['nom']) ?>
+                    </option>
                 <?php endforeach; ?>
             </select>
         </div>
         <div class="form-group">
             <label for="niveau">Niveau</label>
             <select id="niveau" name="niveau">
-                <option value="">Non renseigné</option>
+                <option value="" <?= $niveauSaisi === '' ? 'selected' : '' ?>>Non renseigné</option>
                 <?php foreach (['L1', 'L2', 'L3', 'M1', 'M2'] as $level): ?>
-                    <option value="<?= e($level) ?>"><?= e($level) ?></option>
+                    <option value="<?= e($level) ?>" <?= $niveauSaisi === $level ? 'selected' : '' ?>>
+                        <?= e($level) ?>
+                    </option>
                 <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="type_inscription">Type d’opération</label>
+            <select id="type_inscription" name="type_inscription" required>
+                <option value="">Choisir un type d’opération</option>
+                <option value="inscription" <?= $typeInscriptionSaisi === 'inscription' ? 'selected' : '' ?>>Inscription</option>
+                <option value="reinscription" <?= $typeInscriptionSaisi === 'reinscription' ? 'selected' : '' ?>>Réinscription</option>
             </select>
         </div>
         <div class="form-buttons full-width">
@@ -173,6 +245,27 @@ require_once '../includes/header.php';
         </div>
     </form>
 </section>
+
+<script>
+    const anneesDisponibles = <?= json_encode(
+        $anneesDisponibles,
+        JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+    ) ?>;
+    const etudiantSelect = document.getElementById('student_id');
+    const anneeInput = document.getElementById('annee_academique');
+    const anneeHelp = document.getElementById('annee-help');
+
+    etudiantSelect.addEventListener('change', () => {
+        const anneeProposee = anneesDisponibles[etudiantSelect.value];
+        if (anneeProposee) {
+            anneeInput.value = anneeProposee;
+            anneeHelp.textContent = `Prochaine année disponible : ${anneeProposee}. Vous pouvez la modifier.`;
+        } else {
+            anneeInput.value = <?= json_encode(currentAcademicYear()) ?>;
+            anneeHelp.textContent = 'Choisissez un étudiant pour proposer sa prochaine année académique disponible.';
+        }
+    });
+</script>
 
 <section class="panel">
     <div class="panel-heading"><h2>Historique des inscriptions</h2></div>
@@ -183,11 +276,12 @@ require_once '../includes/header.php';
     </form>
     <div class="table-responsive">
         <table>
-            <thead><tr><th>Année</th><th>Matricule</th><th>Étudiant</th><th>Département</th><th>Parcours</th><th>Niveau</th><th>Date</th></tr></thead>
+            <thead><tr><th>Année</th><th>Opération</th><th>Matricule</th><th>Étudiant</th><th>Département</th><th>Parcours</th><th>Niveau</th><th>Date</th></tr></thead>
             <tbody>
             <?php foreach ($inscriptions as $inscription): ?>
                 <tr>
                     <td><?= e($inscription['annee_academique']) ?></td>
+                    <td><?= $inscription['type_inscription'] === 'reinscription' ? 'Réinscription' : 'Inscription' ?></td>
                     <td><?= e($inscription['numero_matricule']) ?></td>
                     <td><?= e($inscription['nom'] . ' ' . $inscription['prenom']) ?></td>
                     <td><?= e($inscription['departement']) ?></td>
@@ -196,7 +290,7 @@ require_once '../includes/header.php';
                     <td><?= e(date('d/m/Y', strtotime($inscription['date_inscription']))) ?></td>
                 </tr>
             <?php endforeach; ?>
-            <?php if (!$inscriptions): ?><tr><td class="empty-message" colspan="7">Aucune inscription trouvée.</td></tr><?php endif; ?>
+            <?php if (!$inscriptions): ?><tr><td class="empty-message" colspan="8">Aucune inscription trouvée.</td></tr><?php endif; ?>
             </tbody>
         </table>
     </div>

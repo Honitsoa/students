@@ -1,13 +1,14 @@
-
 <!DOCTYPE html>
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Connexion | Student</title>
-    <link rel="stylesheet" href="assets/style.css?v=20261206-red">
+    <link rel="stylesheet" href="assets/style.css?v=20261207-pro">
 </head>
 <body class="login-page">
+
+<a class="skip-link" href="#login-form">Aller au formulaire de connexion</a>
 
 <div class="login-container login-container--welcome">
 
@@ -17,7 +18,7 @@
             <span>Student</span>
         </div>
         <p class="welcome-eyebrow">ESPACE ACADÉMIQUE</p>
-        <h1 id="welcome-title">Welcome to <span>U.A.Z</span></h1>
+        <h1 id="welcome-title">Bienvenue à <span>l'U.A.Z.</span></h1>
         <p class="welcome-description">Votre espace dédié à la gestion et au suivi de la vie étudiante.</p>
         <ul class="welcome-features" aria-label="Fonctionnalités">
             <li><span aria-hidden="true">✓</span> Gestion des étudiants</li>
@@ -31,9 +32,9 @@
         <h2>Se connecter</h2>
         <p class="subtitle">Accédez à votre espace de gestion sécurisé.</p>
 
-        <div id="message" class="error" hidden></div>
+        <div id="message" class="error" role="alert" aria-live="assertive" hidden></div>
 
-        <form action="login.php" method="POST">
+        <form id="login-form" action="login.php" method="POST">
 
             <div class="form-group">
                 <label for="email">Adresse email</label>

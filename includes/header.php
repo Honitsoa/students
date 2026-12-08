@@ -20,6 +20,8 @@ $typeGestion = is_string($_GET['type'] ?? null) ? (string)$_GET['type'] : '';
 
 <body>
 
+<a class="skip-link" href="#main-content">Aller au contenu principal</a>
+
 <div class="app-shell">
     <aside class="sidebar">
         <a href="dashboard.php" class="brand">
@@ -47,11 +49,15 @@ $typeGestion = is_string($_GET['type'] ?? null) ? (string)$_GET['type'] : '';
         <header class="topbar">
             <span><?= htmlspecialchars($titre, ENT_QUOTES, 'UTF-8') ?></span>
             <details class="account-menu">
-                <summary>Mon compte</summary>
+                <summary aria-label="Menu utilisateur" title="Menu utilisateur">
+                    <svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5Z"/>
+                    </svg>
+                </summary>
                 <div class="account-menu-content">
-                    <span><?= htmlspecialchars((string)($_SESSION['admin'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
-                    <a href="../logout.php">Déconnexion</a>
+                    <a class="account-profile-link" href="profil.php">Mon profil</a>
+                    <a class="account-logout-link" href="../logout.php">Déconnexion</a>
                 </div>
             </details>
         </header>
-        <main class="container">
+        <main class="container" id="main-content">

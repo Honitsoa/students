@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS inscriptions (
     parcours_id INT NOT NULL,
     annee_academique VARCHAR(9) NOT NULL,
     niveau VARCHAR(50) NULL,
+    type_inscription ENUM('inscription', 'reinscription') NOT NULL DEFAULT 'inscription',
     date_inscription TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_inscription_etudiant_annee (student_id, annee_academique),
     KEY idx_inscriptions_parcours (parcours_id),

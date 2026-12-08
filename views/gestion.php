@@ -20,6 +20,26 @@ $plagesMatricules = [
     40000 => 'Droit (40000–40999)',
     50000 => 'Communication (50000–50999)'
 ];
+$catalogueParcours = [
+    10000 => ['Biblique' => 'THEOLOGIE', 'Pastorale' => 'PASTORALE'],
+    20000 => [
+        'Comptabilité' => 'COMPTABILITE',
+        'Finance' => 'FINANCE',
+        'Marketing' => 'MARKETING',
+        'Gestion des entreprises' => 'GESTION_ENTREPRISE'
+    ],
+    30000 => [
+        'Informatique de Gestion (IG)' => 'IG',
+        'Réseaux et Systèmes Informatiques (RSI)' => 'RSI',
+        'Développement' => 'DEV'
+    ],
+    40000 => ['Droit privé' => 'DROIT_PRIVE', 'Droit public' => 'DROIT_PUBLIC'],
+    50000 => [
+        'Communication digitale' => 'DIGITAL',
+        'Journalisme' => 'JOURNALISME',
+        'Relations publiques' => 'RELATIONS_PUBLIQUES'
+    ]
+];
 $erreur = '';
 $edition = null;
 $lignes = [];
@@ -88,6 +108,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $departementId = filter_var($_POST['departement_id'] ?? null, FILTER_VALIDATE_INT);
             if (!$departementId || $nom === '' || $code === '' || strlen($nom) > 150 || strlen($code) > 50) {
                 throw new RuntimeException('Saisissez un département, un code et un nom valides.');
+            }
+            $departementStmt = $pdo->prepare('SELECT matricule_prefix FROM departements WHERE id = :id');
+            $departementStmt->execute(['id' => $departementId]);
+            $prefix = $departementStmt->fetchColumn();
+            $codesDisponibles = $catalogueParcours[$prefix] ?? [];
+            $existingNames = $pdo->prepare('SELECT code FROM parcours WHERE departement_id = :departement_id AND nom = :nom');
+            $existingNames->execute(['departement_id' => $departementId, 'nom' => $nom]);
+            $codesDisponibles = array_merge(
+                isset($codesDisponibles[$nom]) ? [$codesDisponibles[$nom]] : [],
+                $existingNames->fetchAll(PDO::FETCH_COLUMN)
+            );
+            if (!$codesDisponibles || !in_array($code, $codesDisponibles, true)) {
+                throw new RuntimeException('Choisissez le parcours et le code proposés pour le département sélectionné.');
             }
             if ($id) {
                 $stmt = $pdo->prepare('UPDATE parcours SET departement_id = :departement_id, code = :code, nom = :nom WHERE id = :id');
@@ -199,8 +232,22 @@ try {
         }
     }
     $departements = $type === 'parcours'
-        ? $pdo->query('SELECT id, nom FROM departements ORDER BY nom')->fetchAll()
+        ? $pdo->query('SELECT id, nom, matricule_prefix FROM departements ORDER BY nom')->fetchAll()
         : [];
+    $parcoursOptions = [];
+    foreach ($departements as $departement) {
+        $parcoursOptions[(string)$departement['id']] = $catalogueParcours[(int)$departement['matricule_prefix']] ?? [];
+    }
+    if ($type === 'parcours') {
+        $existingNames = $pdo->query('SELECT departement_id, nom, code FROM parcours ORDER BY nom, code')->fetchAll();
+        foreach ($existingNames as $existingName) {
+            $departementId = (string)$existingName['departement_id'];
+            $parcoursOptions[$departementId][$existingName['nom']] = $existingName['code'];
+        }
+        if ($edition) {
+            $parcoursOptions[(string)$edition['departement_id']][$edition['nom']] = $edition['code'];
+        }
+    }
 } catch (PDOException $exception) {
     error_log($exception->getMessage());
     http_response_code(500);
@@ -276,11 +323,20 @@ require_once '../includes/header.php';
             </div>
             <div class="form-group">
                 <label for="code">Code</label>
-                <input id="code" name="code" maxlength="50" required value="<?= e($edition['code'] ?? '') ?>">
+                <input id="code" name="code" maxlength="50" required readonly value="<?= e($edition['code'] ?? '') ?>">
             </div>
             <div class="form-group full-width">
                 <label for="nom">Nom du parcours</label>
-                <input id="nom" name="nom" maxlength="150" required value="<?= e($edition['nom'] ?? '') ?>">
+                <select id="nom" name="nom" required>
+                    <option value="">Choisir un parcours</option>
+                    <?php foreach ($parcoursOptions[(string)($edition['departement_id'] ?? '')] ?? [] as $nomParcours => $codeParcours): ?>
+                        <option value="<?= e($nomParcours) ?>"
+                            data-code="<?= e($codeParcours) ?>"
+                            <?= ($edition['nom'] ?? '') === $nomParcours ? 'selected' : '' ?>>
+                            <?= e($nomParcours) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
             </div>
         <?php else: ?>
             <div class="form-group">
@@ -352,5 +408,37 @@ require_once '../includes/header.php';
         </table>
     </div>
 </section>
+
+<?php if ($type === 'parcours'): ?>
+    <script>
+        const parcoursOptions = <?= json_encode($parcoursOptions, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const departementSelect = document.getElementById('departement_id');
+        const nomParcoursSelect = document.getElementById('nom');
+        const codeInput = document.getElementById('code');
+
+        function afficherCodeParcours() {
+            const optionsParcours = parcoursOptions[departementSelect.value] || {};
+            codeInput.value = optionsParcours[nomParcoursSelect.value] || '';
+        }
+
+        departementSelect.addEventListener('change', () => {
+            nomParcoursSelect.innerHTML = '';
+            codeInput.value = '';
+            const optionInitiale = document.createElement('option');
+            optionInitiale.value = '';
+            optionInitiale.textContent = 'Choisir un parcours';
+            nomParcoursSelect.appendChild(optionInitiale);
+
+            Object.keys(parcoursOptions[departementSelect.value] || {}).forEach((nom) => {
+                const option = document.createElement('option');
+                option.value = nom;
+                option.textContent = nom;
+                nomParcoursSelect.appendChild(option);
+            });
+        });
+
+        nomParcoursSelect.addEventListener('change', afficherCodeParcours);
+    </script>
+<?php endif; ?>
 
 <?php require_once '../includes/footer.php'; ?>
