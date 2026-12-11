@@ -31,11 +31,12 @@ $typeGestion = is_string($_GET['type'] ?? null) ? (string)$_GET['type'] : '';
         <nav class="sidebar-nav" aria-label="Navigation principale">
             <a href="dashboard.php"<?= $pageCourante === 'dashboard.php' ? ' class="active" aria-current="page"' : '' ?>>Tableau de bord</a>
             <a href="liste.php"<?= $pageCourante === 'liste.php' ? ' class="active" aria-current="page"' : '' ?>>Liste des étudiants</a>
+            <a href="corbeille.php"<?= $pageCourante === 'corbeille.php' ? ' class="active" aria-current="page"' : '' ?>>Corbeille</a>
             <a href="ajouter.php"<?= $pageCourante === 'ajouter.php' ? ' class="active" aria-current="page"' : '' ?>>Ajouter un étudiant</a>
             <a href="inscriptions.php"<?= $pageCourante === 'inscriptions.php' ? ' class="active" aria-current="page"' : '' ?>>Inscriptions annuelles</a>
             <?php if (($_SESSION['role'] ?? '') === 'admin'): ?>
                 <span class="sidebar-label">ADMINISTRATION</span>
-                <a href="gestion.php?type=departements"<?= $pageCourante === 'gestion.php' && $typeGestion === 'departements' ? ' class="active" aria-current="page"' : '' ?>>Départements</a>
+                <a href="gestion.php?type=departements"<?= $pageCourante === 'gestion.php' && $typeGestion === 'departements' ? ' class="active" aria-current="page"' : '' ?>>Ajouter un département</a>
                 <a href="gestion.php?type=parcours"<?= $pageCourante === 'gestion.php' && $typeGestion === 'parcours' ? ' class="active" aria-current="page"' : '' ?>>Parcours</a>
                 <a href="gestion.php?type=utilisateurs"<?= $pageCourante === 'gestion.php' && $typeGestion === 'utilisateurs' ? ' class="active" aria-current="page"' : '' ?>>Utilisateurs</a>
             <?php endif; ?>

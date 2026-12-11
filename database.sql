@@ -6,7 +6,9 @@ USE gestion_etudiants;
 CREATE TABLE IF NOT EXISTS departements (
     id INT AUTO_INCREMENT PRIMARY KEY,
     nom VARCHAR(100) NOT NULL UNIQUE,
-    matricule_prefix INT UNSIGNED NOT NULL UNIQUE
+    matricule_prefix INT UNSIGNED NOT NULL UNIQUE,
+    deleted_at TIMESTAMP NULL DEFAULT NULL,
+    KEY idx_departements_deleted_at (deleted_at)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS parcours (
@@ -14,7 +16,9 @@ CREATE TABLE IF NOT EXISTS parcours (
     departement_id INT NOT NULL,
     code VARCHAR(50) NOT NULL,
     nom VARCHAR(150) NOT NULL,
+    deleted_at TIMESTAMP NULL DEFAULT NULL,
     UNIQUE KEY uq_parcours_departement_code (departement_id, code),
+    KEY idx_parcours_deleted_at (deleted_at),
     CONSTRAINT fk_parcours_departement
         FOREIGN KEY (departement_id) REFERENCES departements(id)
         ON UPDATE CASCADE
@@ -37,8 +41,10 @@ CREATE TABLE IF NOT EXISTS students (
     photo VARCHAR(255) NULL,
     newsletter TINYINT(1) NOT NULL DEFAULT 0,
     date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMP NULL DEFAULT NULL,
     KEY idx_students_parcours (parcours_id),
     KEY idx_students_date_creation (date_creation),
+    KEY idx_students_deleted_at (deleted_at),
     CONSTRAINT fk_students_parcours
         FOREIGN KEY (parcours_id) REFERENCES parcours(id)
         ON UPDATE CASCADE
@@ -49,7 +55,9 @@ CREATE TABLE IF NOT EXISTS users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     email VARCHAR(150) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
-    role ENUM('admin', 'secretaire') NOT NULL DEFAULT 'secretaire'
+    role ENUM('admin', 'secretaire') NOT NULL DEFAULT 'secretaire',
+    deleted_at TIMESTAMP NULL DEFAULT NULL,
+    KEY idx_users_deleted_at (deleted_at)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS inscriptions (
@@ -77,8 +85,12 @@ INSERT INTO departements (nom, matricule_prefix) VALUES
     ('Gestion', 20000),
     ('Informatique', 30000),
     ('Droit', 40000),
-    ('Communication', 50000)
-ON DUPLICATE KEY UPDATE nom = VALUES(nom);
+    ('Communication', 50000),
+    ('Nursing', 6000),
+    ('Langue Anglaise', 7000)
+ON DUPLICATE KEY UPDATE
+    nom = VALUES(nom),
+    matricule_prefix = VALUES(matricule_prefix);
 
 INSERT INTO parcours (departement_id, code, nom)
 SELECT d.id, p.code, p.nom
@@ -98,6 +110,7 @@ JOIN (
     UNION ALL SELECT 'Communication', 'RELATIONS_PUBLIQUES', 'Relations publiques'
     UNION ALL SELECT 'Théologie', 'THEOLOGIE', 'Biblique'
     UNION ALL SELECT 'Théologie', 'PASTORALE', 'Pastorale'
+    UNION ALL SELECT 'Langue Anglaise', 'ANGLAIS', 'Anglais'
 ) p ON p.departement = d.nom
 ON DUPLICATE KEY UPDATE nom = VALUES(nom);
 

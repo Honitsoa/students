@@ -10,10 +10,10 @@
 }
 
 :root {
-        --primary: #a71930;
-        --primary-dark: #741326;
-        --primary-light: #d33b4e;
-        --secondary: #fcebed;
+        --primary: #15803d;
+        --primary-dark: #166534;
+        --primary-light: #22c55e;
+        --secondary: #ecfdf3;
         --background: #f6f7f9;
         --white: #ffffff;
         --text: #202633;
@@ -25,7 +25,7 @@
 }
 
 ::selection {
-        background: #f5cbd1;
+        background: #bbf7d0;
         color: var(--primary-dark);
 }
 
@@ -50,7 +50,7 @@ textarea {
 }
 
 :focus-visible {
-        outline: 3px solid rgba(211, 59, 78, 0.48);
+        outline: 3px solid rgba(34, 197, 94, 0.48);
         outline-offset: 2px;
 }
 
@@ -68,6 +68,20 @@ textarea {
         font-weight: 700;
 }
 
+.department-stat-link {
+        color: var(--primary);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+}
+
+.department-stat-link:hover {
+        color: var(--primary-dark);
+}
+
+.student-list-search select {
+        min-width: 220px;
+}
+
 .skip-link:focus {
         transform: translateY(0);
 }
@@ -83,8 +97,8 @@ textarea {
         padding: 25px;
         background:
                 radial-gradient(circle at 12% 18%, rgba(255, 255, 255, 0.12), transparent 28%),
-                radial-gradient(circle at 88% 82%, rgba(211, 59, 78, 0.22), transparent 32%),
-                linear-gradient(135deg, #32121b 0%, #741326 54%, #a71930 100%);
+                radial-gradient(circle at 88% 82%, rgba(34, 197, 94, 0.22), transparent 32%),
+                linear-gradient(135deg, #071a10 0%, #166534 54%, #15803d 100%);
 }
 
 .login-container {
@@ -111,7 +125,9 @@ textarea {
         justify-content: center;
         overflow: hidden;
         padding: 52px 48px;
-        background: linear-gradient(145deg, #741326, #a71930 62%, #c62c43);
+        background:
+                linear-gradient(145deg, rgba(7, 26, 16, 0.68), rgba(22, 101, 52, 0.52)),
+                url("graduation-student.jpg") center 38% / cover no-repeat;
         color: white;
 }
 
@@ -134,7 +150,7 @@ textarea {
 
 .welcome-eyebrow {
         margin-bottom: 10px;
-        color: #f3c6cd;
+        color: #bbf7d0;
         font-size: 11px;
         font-weight: 700;
         letter-spacing: 2px;
@@ -148,13 +164,13 @@ textarea {
 }
 
 .login-welcome h1 span {
-        color: #f3c6cd;
+        color: #bbf7d0;
 }
 
 .welcome-description {
         max-width: 350px;
         margin-top: 15px;
-        color: #f8e9eb;
+        color: #dcfce7;
         font-size: 14px;
         line-height: 1.7;
 }
@@ -195,6 +211,19 @@ textarea {
         font-size: 12px;
 }
 
+.welcome-photo-credit {
+        position: relative;
+        z-index: 1;
+        margin-top: 20px;
+        color: #dcfce7;
+        font-size: 10px;
+}
+
+.welcome-photo-credit a {
+        color: white;
+        text-underline-offset: 2px;
+}
+
 .welcome-decoration {
         position: absolute;
         right: -72px;
@@ -220,7 +249,7 @@ textarea {
 
 .login-header {
         text-align: center;
-        background: linear-gradient(135deg, #741326, #a71930);
+        background: linear-gradient(135deg, #166534, #15803d);
         color: white;
         padding: 35px 25px;
 }
@@ -246,7 +275,7 @@ textarea {
 }
 
 .login-header p {
-        color: #f8e9eb;
+        color: #dcfce7;
         font-size: 14px;
 }
 
@@ -495,6 +524,25 @@ textarea {
         margin-top: 17px;
 }
 
+.department-stat-row {
+        display: block;
+        color: inherit;
+        text-decoration: none;
+        border-radius: 8px;
+}
+
+.department-stat-row:hover .statistic-label span,
+.department-stat-row:focus .statistic-label span {
+        color: var(--primary);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+}
+
+.department-stat-row:focus {
+        outline: 2px solid var(--primary-light);
+        outline-offset: 4px;
+}
+
 .statistic-label {
         display: flex;
         justify-content: space-between;
@@ -509,7 +557,7 @@ textarea {
 
 .statistic-track {
         height: 9px;
-        background: #f5e7e7;
+        background: #dcfce7;
         border-radius: 999px;
         overflow: hidden;
 }
@@ -556,7 +604,7 @@ input:focus,
 select:focus,
 textarea:focus {
         border-color: var(--primary-light);
-        box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16);
+        box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
 }
 
 textarea {
@@ -648,7 +696,7 @@ button.btn-primary {
 .btn-primary:hover {
         background: linear-gradient(135deg, var(--primary-dark), var(--primary));
         transform: translateY(-1px);
-        box-shadow: 0 8px 18px rgba(185, 28, 28, 0.22);
+        box-shadow: 0 8px 18px rgba(21, 128, 61, 0.22);
 }
 
 .btn-light {
@@ -682,7 +730,7 @@ button.btn-primary {
         width: 100%;
         overflow-x: auto;
         border-radius: 9px;
-        scrollbar-color: #c8a4aa #f6f7f9;
+        scrollbar-color: #86efac #f6f7f9;
 }
 
 table {
@@ -693,7 +741,7 @@ table {
 }
 
 thead {
-        background: linear-gradient(135deg, #741326, #a71930);
+        background: linear-gradient(135deg, #166534, #15803d);
         color: white;
 }
 
@@ -711,7 +759,7 @@ th {
 }
 
 tbody tr:hover {
-        background: #fbf3f4;
+        background: #f0fdf4;
 }
 
 .empty-message {
@@ -754,18 +802,18 @@ tbody tr:hover {
 }
 
 .action-view {
-        background: #fcebed;
-        color: #8c2033;
+        background: #ecfdf3;
+        color: #166534;
 }
 
 .action-edit {
-        background: #f8e6e9;
-        color: #741326;
+        background: #dcfce7;
+        color: #166534;
 }
 
 .action-delete {
-        background: #fbe5e8;
-        color: #a71930;
+        background: #d1fae5;
+        color: #15803d;
 }
 
 .action-view:hover,
@@ -845,7 +893,7 @@ tbody tr:hover {
 }
 
 .student-list-table tbody tr:hover td {
-        background: #fbf3f4;
+        background: #f0fdf4;
 }
 
 .student-list-table td:nth-child(2) {
@@ -867,7 +915,7 @@ tbody tr:hover {
 .student-list-table .photo-frame--thumbnail {
         width: 38px;
         height: 38px;
-        border-color: #edc6cc;
+        border-color: #86efac;
         border-radius: 50%;
         font-size: 14px;
 }
@@ -898,8 +946,8 @@ tbody tr:hover {
 
 .alert-error,
 .error {
-        background: #fcebed;
-        color: #7d1b2b;
+        background: #fef2f2;
+        color: #991b1b;
         padding: 13px 16px;
         border-radius: 8px;
         margin: 15px 0;
@@ -1210,7 +1258,7 @@ tbody tr:hover {
                 display: flex;
                 flex-direction: column;
                 padding: 24px 16px;
-                background: linear-gradient(180deg, #741326 0%, #a71930 55%, #32121b 100%);
+                background: linear-gradient(180deg, #166534 0%, #15803d 55%, #071a10 100%);
                 color: white;
         }
 
@@ -1227,7 +1275,7 @@ tbody tr:hover {
         .sidebar-nav a {
                 padding: 11px 13px;
                 border-radius: 7px;
-                color: #fff7f8;
+                color: #f0fdf4;
                 font-size: 14px;
                 transition: background-color 0.18s ease, color 0.18s ease;
         }
@@ -1241,13 +1289,13 @@ tbody tr:hover {
         }
 
         .sidebar-nav a.active {
-                border-left: 3px solid #f3c6cd;
+                border-left: 3px solid #bbf7d0;
                 padding-left: 10px;
         }
 
         .sidebar-label {
                 padding: 18px 13px 5px;
-                color: #f3c6cd;
+                color: #bbf7d0;
                 font-size: 10px;
                 font-weight: 700;
                 letter-spacing: 1.2px;
@@ -1268,7 +1316,7 @@ tbody tr:hover {
         }
 
         .sidebar-user span {
-                color: #f3c6cd;
+                color: #bbf7d0;
                 font-size: 12px;
         }
 
@@ -1327,7 +1375,7 @@ tbody tr:hover {
 
         .account-menu > summary:hover,
         .account-menu > summary:focus-visible {
-                background: #f5dce0;
+                background: #dcfce7;
                 outline: 2px solid var(--primary-light);
                 outline-offset: 2px;
         }
@@ -1363,7 +1411,7 @@ tbody tr:hover {
 
         .account-profile-link:hover,
         .account-profile-link:focus-visible {
-                background: #f5d1d7;
+                background: #bbf7d0;
                 color: var(--primary-dark);
                 outline: 2px solid var(--primary-light);
                 outline-offset: 2px;

@@ -16,11 +16,11 @@ if (!function_exists('e')) {
 
 try {
     $departements = $pdo->query(
-            "SELECT id, nom, matricule_prefix FROM departements ORDER BY nom"
+            "SELECT id, nom, matricule_prefix FROM departements WHERE deleted_at IS NULL ORDER BY nom"
     )->fetchAll();
 
     $parcoursRows = $pdo->query(
-            "SELECT id, departement_id, nom FROM parcours ORDER BY nom"
+            "SELECT id, departement_id, nom FROM parcours WHERE deleted_at IS NULL ORDER BY nom"
     )->fetchAll();
 } catch (PDOException $e) {
     error_log($e->getMessage());
@@ -117,7 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             // Vérifier les doublons
             $verification = $pdo->prepare(
-                    "SELECT id FROM students WHERE email = :email"
+                    "SELECT id FROM students WHERE email = :email AND deleted_at IS NULL"
             );
 
             $verification->execute([

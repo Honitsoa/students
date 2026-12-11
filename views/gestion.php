@@ -13,13 +13,6 @@ $titreParType = [
     'parcours' => 'Parcours',
     'utilisateurs' => 'Utilisateurs'
 ];
-$plagesMatricules = [
-    10000 => 'Théologie (10000–10999)',
-    20000 => 'Gestion (20000–20999)',
-    30000 => 'Informatique (30000–30999)',
-    40000 => 'Droit (40000–40999)',
-    50000 => 'Communication (50000–50999)'
-];
 $catalogueParcours = [
     10000 => ['Biblique' => 'THEOLOGIE', 'Pastorale' => 'PASTORALE'],
     20000 => [
@@ -38,15 +31,72 @@ $catalogueParcours = [
         'Communication digitale' => 'DIGITAL',
         'Journalisme' => 'JOURNALISME',
         'Relations publiques' => 'RELATIONS_PUBLIQUES'
-    ]
+    ],
+    7000 => ['Anglais' => 'ANGLAIS']
 ];
 $erreur = '';
 $edition = null;
 $lignes = [];
+$departementPrefixes = [];
 
 function e($value): string
 {
     return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
+}
+
+function nextDepartmentMatriculePrefix(PDO $pdo, string $departmentName): int
+{
+    $prefixes = $pdo->query(
+        'SELECT matricule_prefix FROM departements WHERE deleted_at IS NULL ORDER BY matricule_prefix FOR UPDATE'
+    )->fetchAll(PDO::FETCH_COLUMN);
+
+    $candidates = [];
+    if (strcasecmp($departmentName, 'Nursing') === 0) {
+        $candidates[] = 6000;
+    } elseif (
+        strcasecmp($departmentName, 'Langue Anglaise') === 0
+        || strcasecmp($departmentName, 'English Language') === 0
+        || strcasecmp($departmentName, 'Anglais') === 0
+    ) {
+        $candidates[] = 7000;
+    } else {
+        $candidates[] = 8000;
+        $candidates[] = 9000;
+        for ($prefix = 10000; $prefix <= 99000; $prefix += 1000) {
+            $candidates[] = $prefix;
+        }
+    }
+
+    foreach ($candidates as $prefix) {
+        $end = $prefix + 999;
+        $available = true;
+
+        foreach ($prefixes as $existingPrefix) {
+            $existingStart = (int)$existingPrefix;
+            $existingEnd = $existingStart + 999;
+            if ($prefix <= $existingEnd && $end >= $existingStart) {
+                $available = false;
+                break;
+            }
+        }
+
+        if ($available) {
+            return $prefix;
+        }
+    }
+
+    if (strcasecmp($departmentName, 'Nursing') === 0) {
+        throw new RuntimeException('La plage de matricules 6000–6999 est déjà utilisée.');
+    }
+    if (
+        strcasecmp($departmentName, 'Langue Anglaise') === 0
+        || strcasecmp($departmentName, 'English Language') === 0
+        || strcasecmp($departmentName, 'Anglais') === 0
+    ) {
+        throw new RuntimeException('La plage de matricules 7000–7999 est déjà utilisée.');
+    }
+
+    throw new RuntimeException('Aucune plage de matricules de 1000 numéros n’est disponible.');
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -62,22 +112,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pdo->beginTransaction();
-                $target = $pdo->prepare('SELECT role FROM users WHERE id = :id FOR UPDATE');
+                $target = $pdo->prepare('SELECT role FROM users WHERE id = :id AND deleted_at IS NULL FOR UPDATE');
                 $target->execute(['id' => $id]);
-                if ($target->fetchColumn() === 'admin') {
-                    $admins = $pdo->query("SELECT id FROM users WHERE role = 'admin' FOR UPDATE")->fetchAll();
+                $role = $target->fetchColumn();
+                if ($role === false) {
+                    throw new RuntimeException('Cet utilisateur est introuvable.');
+                }
+                if ($role === 'admin') {
+                    $admins = $pdo->query("SELECT id FROM users WHERE role = 'admin' AND deleted_at IS NULL FOR UPDATE")->fetchAll();
                     if (count($admins) < 2) {
                         throw new RuntimeException('Le dernier compte administrateur ne peut pas être supprimé.');
                     }
                 }
-                $stmt = $pdo->prepare('DELETE FROM users WHERE id = :id');
+                $stmt = $pdo->prepare('UPDATE users SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id AND deleted_at IS NULL');
                 $stmt->execute(['id' => $id]);
                 if ($pdo->inTransaction()) {
                     $pdo->commit();
                 }
             } else {
                 $table = $type === 'departements' ? 'departements' : 'parcours';
-                $stmt = $pdo->prepare("DELETE FROM $table WHERE id = :id");
+                if ($type === 'departements') {
+                    $usage = $pdo->prepare('SELECT COUNT(*) FROM parcours WHERE departement_id = :id AND deleted_at IS NULL');
+                    $usage->execute(['id' => $id]);
+                    if ((int)$usage->fetchColumn() > 0) {
+                        throw new RuntimeException('Ce département ne peut pas être supprimé : il contient encore des parcours.');
+                    }
+                } elseif ($type === 'parcours') {
+                    $studentUsage = $pdo->prepare('SELECT COUNT(*) FROM students WHERE parcours_id = :id AND deleted_at IS NULL');
+                    $studentUsage->execute(['id' => $id]);
+                    $inscriptionUsage = $pdo->prepare('SELECT COUNT(*) FROM inscriptions WHERE parcours_id = :id');
+                    $inscriptionUsage->execute(['id' => $id]);
+                    if ((int)$studentUsage->fetchColumn() > 0 || (int)$inscriptionUsage->fetchColumn() > 0) {
+                        throw new RuntimeException('Ce parcours ne peut pas être supprimé : des étudiants y sont encore associés.');
+                    }
+                }
+                $stmt = $pdo->prepare("UPDATE $table SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id AND deleted_at IS NULL");
                 $stmt->execute(['id' => $id]);
             }
 
@@ -91,37 +160,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($type === 'departements') {
             $nom = trim(is_string($_POST['nom'] ?? null) ? $_POST['nom'] : '');
-            $prefix = filter_var($_POST['matricule_prefix'] ?? null, FILTER_VALIDATE_INT);
-            if ($nom === '' || strlen($nom) > 100 || !isset($plagesMatricules[$prefix])) {
-                throw new RuntimeException('Choisissez un nom valide et une plage de matricules proposée.');
+            if ($nom === '' || strlen($nom) > 100) {
+                throw new RuntimeException('Saisissez un nom de département valide (100 caractères maximum).');
             }
+
             if ($id) {
-                $stmt = $pdo->prepare('UPDATE departements SET nom = :nom, matricule_prefix = :prefix WHERE id = :id');
-                $stmt->execute(['nom' => $nom, 'prefix' => $prefix, 'id' => $id]);
+                $stmt = $pdo->prepare('UPDATE departements SET nom = :nom WHERE id = :id');
+                $stmt->execute(['nom' => $nom, 'id' => $id]);
             } else {
+                $pdo->beginTransaction();
+                $prefix = nextDepartmentMatriculePrefix($pdo, $nom);
                 $stmt = $pdo->prepare('INSERT INTO departements (nom, matricule_prefix) VALUES (:nom, :prefix)');
                 $stmt->execute(['nom' => $nom, 'prefix' => $prefix]);
+                $pdo->commit();
             }
         } elseif ($type === 'parcours') {
             $nom = trim(is_string($_POST['nom'] ?? null) ? $_POST['nom'] : '');
-            $code = trim(is_string($_POST['code'] ?? null) ? $_POST['code'] : '');
+            $nomLibre = trim(is_string($_POST['nom_libre'] ?? null) ? $_POST['nom_libre'] : '');
+            $code = strtoupper(trim(is_string($_POST['code'] ?? null) ? $_POST['code'] : ''));
             $departementId = filter_var($_POST['departement_id'] ?? null, FILTER_VALIDATE_INT);
-            if (!$departementId || $nom === '' || $code === '' || strlen($nom) > 150 || strlen($code) > 50) {
-                throw new RuntimeException('Saisissez un département, un code et un nom valides.');
+            if (!$departementId) {
+                throw new RuntimeException('Choisissez un département valide.');
             }
-            $departementStmt = $pdo->prepare('SELECT matricule_prefix FROM departements WHERE id = :id');
+
+            $departementStmt = $pdo->prepare('SELECT matricule_prefix FROM departements WHERE id = :id AND deleted_at IS NULL');
             $departementStmt->execute(['id' => $departementId]);
             $prefix = $departementStmt->fetchColumn();
-            $codesDisponibles = $catalogueParcours[$prefix] ?? [];
-            $existingNames = $pdo->prepare('SELECT code FROM parcours WHERE departement_id = :departement_id AND nom = :nom');
-            $existingNames->execute(['departement_id' => $departementId, 'nom' => $nom]);
-            $codesDisponibles = array_merge(
-                isset($codesDisponibles[$nom]) ? [$codesDisponibles[$nom]] : [],
-                $existingNames->fetchAll(PDO::FETCH_COLUMN)
-            );
-            if (!$codesDisponibles || !in_array($code, $codesDisponibles, true)) {
-                throw new RuntimeException('Choisissez le parcours et le code proposés pour le département sélectionné.');
+            if ($prefix === false) {
+                throw new RuntimeException('Le département sélectionné est introuvable.');
             }
+
+            if (isset($catalogueParcours[(int)$prefix])) {
+                $existingNames = $pdo->prepare('SELECT code FROM parcours WHERE departement_id = :departement_id AND nom = :nom AND deleted_at IS NULL');
+                $existingNames->execute(['departement_id' => $departementId, 'nom' => $nom]);
+                $codesDisponibles = array_merge(
+                    isset($catalogueParcours[(int)$prefix][$nom]) ? [$catalogueParcours[(int)$prefix][$nom]] : [],
+                    $existingNames->fetchAll(PDO::FETCH_COLUMN)
+                );
+                if (!$codesDisponibles || !in_array($code, $codesDisponibles, true)) {
+                    throw new RuntimeException('Choisissez le parcours et le code proposés pour le département sélectionné.');
+                }
+            } else {
+                $nom = $nomLibre;
+                if (
+                    $nom === '' ||
+                    $code === '' ||
+                    strlen($nom) > 150 ||
+                    strlen($code) > 50 ||
+                    preg_match('/^[A-Z0-9_-]+$/', $code) !== 1
+                ) {
+                    throw new RuntimeException('Saisissez un nom de parcours et un code valides (lettres, chiffres, tiret ou soulignement).');
+                }
+            }
+
             if ($id) {
                 $stmt = $pdo->prepare('UPDATE parcours SET departement_id = :departement_id, code = :code, nom = :nom WHERE id = :id');
                 $stmt->execute(['departement_id' => $departementId, 'code' => $code, 'nom' => $nom, 'id' => $id]);
@@ -146,14 +237,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($id) {
                 $pdo->beginTransaction();
-                $target = $pdo->prepare('SELECT role FROM users WHERE id = :id FOR UPDATE');
+                $target = $pdo->prepare('SELECT role FROM users WHERE id = :id AND deleted_at IS NULL FOR UPDATE');
                 $target->execute(['id' => $id]);
                 $oldRole = $target->fetchColumn();
                 if ($oldRole === false) {
                     throw new RuntimeException('Cet utilisateur est introuvable.');
                 }
                 if ($oldRole === 'admin' && $role !== 'admin') {
-                    $admins = $pdo->query("SELECT id FROM users WHERE role = 'admin' FOR UPDATE")->fetchAll();
+                    $admins = $pdo->query("SELECT id FROM users WHERE role = 'admin' AND deleted_at IS NULL FOR UPDATE")->fetchAll();
                     if (count($admins) < 2) {
                         throw new RuntimeException('Le dernier compte administrateur doit être conservé.');
                     }
@@ -187,7 +278,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        header('Location: gestion.php?type=' . urlencode($type) . '&succes=enregistrement');
+        $operationReussie = $id ? 'modification' : 'creation';
+        header('Location: gestion.php?type=' . urlencode($type) . '&succes=' . $operationReussie);
         exit;
     } catch (RuntimeException $exception) {
         if ($pdo->inTransaction()) {
@@ -199,26 +291,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->rollBack();
         }
         error_log($exception->getMessage());
-        $erreur = $exception->getCode() === '23000'
-            ? 'Une valeur unique existe déjà ou cet élément est encore utilisé.'
-            : 'Impossible d’enregistrer cette modification.';
+        if ($exception->getCode() === '23000' && $action === 'delete') {
+            $erreur = 'Cet élément ne peut pas être supprimé parce qu’il est encore utilisé.';
+        } else {
+            $erreur = $exception->getCode() === '23000'
+                ? 'Une valeur unique existe déjà ou cet élément est encore utilisé.'
+                : 'Impossible d’enregistrer cette modification.';
+        }
     }
 }
 
 try {
     if ($type === 'departements') {
         $lignes = $pdo->query(
-            'SELECT d.*, COUNT(p.id) AS nombre_parcours
-             FROM departements d LEFT JOIN parcours p ON p.departement_id = d.id
-             GROUP BY d.id ORDER BY d.nom'
+            'SELECT d.*, COUNT(DISTINCT p.id) AS nombre_parcours,
+                    COUNT(DISTINCT s.id) AS nombre_etudiants
+             FROM departements d
+             LEFT JOIN parcours p ON p.departement_id = d.id AND p.deleted_at IS NULL
+             LEFT JOIN students s ON s.parcours_id = p.id AND s.deleted_at IS NULL
+             WHERE d.deleted_at IS NULL
+             GROUP BY d.id
+             ORDER BY d.nom'
         )->fetchAll();
+        $departementPrefixes = $pdo->query(
+            'SELECT matricule_prefix FROM departements WHERE deleted_at IS NULL ORDER BY matricule_prefix'
+        )->fetchAll(PDO::FETCH_COLUMN);
     } elseif ($type === 'parcours') {
         $lignes = $pdo->query(
             'SELECT p.*, d.nom AS departement FROM parcours p
-             JOIN departements d ON d.id = p.departement_id ORDER BY d.nom, p.nom'
+             JOIN departements d ON d.id = p.departement_id
+             WHERE p.deleted_at IS NULL AND d.deleted_at IS NULL
+             ORDER BY d.nom, p.nom'
         )->fetchAll();
     } else {
-        $lignes = $pdo->query('SELECT id, email, role FROM users ORDER BY email')->fetchAll();
+        $lignes = $pdo->query('SELECT id, email, role FROM users WHERE deleted_at IS NULL ORDER BY email')->fetchAll();
     }
 
     if (isset($_GET['id']) && is_string($_GET['id'])) {
@@ -226,20 +332,20 @@ try {
         if ($editId) {
             $table = $type === 'utilisateurs' ? 'users' : $type;
             $columns = $type === 'utilisateurs' ? 'id, email, role' : '*';
-            $stmt = $pdo->prepare("SELECT $columns FROM $table WHERE id = :id");
+            $stmt = $pdo->prepare("SELECT $columns FROM $table WHERE id = :id AND deleted_at IS NULL");
             $stmt->execute(['id' => $editId]);
             $edition = $stmt->fetch() ?: null;
         }
     }
     $departements = $type === 'parcours'
-        ? $pdo->query('SELECT id, nom, matricule_prefix FROM departements ORDER BY nom')->fetchAll()
+        ? $pdo->query('SELECT id, nom, matricule_prefix FROM departements WHERE deleted_at IS NULL ORDER BY nom')->fetchAll()
         : [];
     $parcoursOptions = [];
     foreach ($departements as $departement) {
         $parcoursOptions[(string)$departement['id']] = $catalogueParcours[(int)$departement['matricule_prefix']] ?? [];
     }
     if ($type === 'parcours') {
-        $existingNames = $pdo->query('SELECT departement_id, nom, code FROM parcours ORDER BY nom, code')->fetchAll();
+        $existingNames = $pdo->query('SELECT departement_id, nom, code FROM parcours WHERE deleted_at IS NULL ORDER BY nom, code')->fetchAll();
         foreach ($existingNames as $existingName) {
             $departementId = (string)$existingName['departement_id'];
             $parcoursOptions[$departementId][$existingName['nom']] = $existingName['code'];
@@ -271,9 +377,25 @@ require_once '../includes/header.php';
         <a class="<?= $type === $key ? 'active' : '' ?>" href="?type=<?= e($key) ?>"><?= e($label) ?></a>
     <?php endforeach; ?>
 </nav>
+<?php if ($type === 'utilisateurs'): ?>
+    <p><a class="btn btn-light" href="../register.php">Créer un compte administrateur</a></p>
+<?php endif; ?>
 
 <?php if (isset($_GET['succes'])): ?>
-    <div class="alert-success">Modification enregistrée avec succès.</div>
+    <?php
+    $messageSucces = 'Modification enregistrée avec succès.';
+    $succes = is_string($_GET['succes']) ? $_GET['succes'] : '';
+    if ($type === 'departements') {
+        if ($succes === 'creation') {
+            $messageSucces = 'Département ajouté avec succès.';
+        } elseif ($succes === 'modification') {
+            $messageSucces = 'Département modifié avec succès.';
+        } elseif ($succes === 'suppression') {
+            $messageSucces = 'Département déplacé vers la corbeille.';
+        }
+    }
+    ?>
+    <div class="alert-success"><?= e($messageSucces) ?></div>
 <?php endif; ?>
 <?php if ($erreur !== ''): ?>
     <div class="alert-error"><?= e($erreur) ?></div>
@@ -296,25 +418,27 @@ require_once '../includes/header.php';
                 <label for="nom">Nom du département</label>
                 <input id="nom" name="nom" maxlength="100" required value="<?= e($edition['nom'] ?? '') ?>">
             </div>
-            <div class="form-group">
-                <label for="matricule_prefix">Plage de matricules</label>
-                <select id="matricule_prefix" name="matricule_prefix" required>
-                    <option value="">Choisir une plage</option>
-                    <?php foreach ($plagesMatricules as $prefix => $label): ?>
-                        <option value="<?= (int)$prefix ?>"
-                            <?= (string)($edition['matricule_prefix'] ?? '') === (string)$prefix ? 'selected' : '' ?>>
-                            <?= e($label) ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
+            <?php if ($edition): ?>
+                <?php $prefixeDepartement = (int)$edition['matricule_prefix']; ?>
+                <div class="form-group">
+                    <label for="plage_matricules">Plage de matricules (fixe)</label>
+                    <input id="plage_matricules" readonly value="<?= $prefixeDepartement ?> à <?= $prefixeDepartement + 999 ?>">
+                </div>
+            <?php else: ?>
+                <div class="form-group">
+                    <label for="plage_matricules">Plage de matricules (automatique)</label>
+                    <input id="plage_matricules" readonly value="">
+                    <small class="field-help">Chaque département reçoit une plage unique de 1000 matricules.</small>
+                </div>
+            <?php endif; ?>
         <?php elseif ($type === 'parcours'): ?>
             <div class="form-group">
                 <label for="departement_id">Département</label>
                 <select id="departement_id" name="departement_id" required>
-                    <option value="">Choisir un département</option>
+                    <option value="" data-custom="1">Choisir un département</option>
                     <?php foreach ($departements as $departement): ?>
                         <option value="<?= (int)$departement['id'] ?>"
+                            data-custom="<?= isset($catalogueParcours[(int)$departement['matricule_prefix']]) ? '0' : '1' ?>"
                             <?= (string)($edition['departement_id'] ?? '') === (string)$departement['id'] ? 'selected' : '' ?>>
                             <?= e($departement['nom']) ?>
                         </option>
@@ -325,7 +449,7 @@ require_once '../includes/header.php';
                 <label for="code">Code</label>
                 <input id="code" name="code" maxlength="50" required readonly value="<?= e($edition['code'] ?? '') ?>">
             </div>
-            <div class="form-group full-width">
+            <div class="form-group full-width" id="nom-catalogue-group">
                 <label for="nom">Nom du parcours</label>
                 <select id="nom" name="nom" required>
                     <option value="">Choisir un parcours</option>
@@ -337,6 +461,11 @@ require_once '../includes/header.php';
                         </option>
                     <?php endforeach; ?>
                 </select>
+            </div>
+            <div class="form-group full-width" id="nom-libre-group" hidden>
+                <label for="nom_libre">Nom du parcours</label>
+                <input id="nom_libre" name="nom_libre" maxlength="150" value="<?= e($edition['nom'] ?? '') ?>" disabled>
+                <small class="field-help">Le code doit contenir des lettres, chiffres, tirets ou soulignements.</small>
             </div>
         <?php else: ?>
             <div class="form-group">
@@ -380,7 +509,8 @@ require_once '../includes/header.php';
             <?php foreach ($lignes as $ligne): ?>
                 <tr>
                     <?php if ($type === 'departements'): ?>
-                        <td><?= e($ligne['nom']) ?></td><td><?= e($ligne['matricule_prefix']) ?></td>
+                        <td><a class="action-view" href="liste.php?departement_id=<?= (int)$ligne['id'] ?>"><?= e($ligne['nom']) ?></a></td>
+                        <td><?= e($ligne['matricule_prefix']) ?></td>
                         <td><span class="parcours-count"><?= (int)$ligne['nombre_parcours'] ?></span></td>
                     <?php elseif ($type === 'parcours'): ?>
                         <td><?= e($ligne['departement']) ?></td><td><?= e($ligne['code']) ?></td><td><?= e($ligne['nom']) ?></td>
@@ -409,12 +539,73 @@ require_once '../includes/header.php';
     </div>
 </section>
 
+<?php if ($type === 'departements' && !$edition): ?>
+    <script>
+        const prefixesUtilises = <?= json_encode(array_map('intval', $departementPrefixes), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const nomDepartement = document.getElementById('nom');
+        const plageMatricules = document.getElementById('plage_matricules');
+
+        function plageDisponible(prefix) {
+            const fin = prefix + 999;
+            return !prefixesUtilises.some((existing) => {
+                const existingEnd = existing + 999;
+                return prefix <= existingEnd && fin >= existing;
+            });
+        }
+
+        function actualiserPlageMatricules() {
+            const nom = nomDepartement.value.trim().toLocaleLowerCase('fr');
+            let prefix = null;
+
+            if (nom === 'nursing') {
+                prefix = 6000;
+            } else if (['langue anglaise', 'english language', 'anglais'].includes(nom)) {
+                prefix = 7000;
+            } else {
+                for (const candidat of [8000, 9000, ...Array.from(
+                    { length: 90 },
+                    (_, index) => 10000 + index * 1000
+                )]) {
+                    if (plageDisponible(candidat)) {
+                        prefix = candidat;
+                        break;
+                    }
+                }
+            }
+
+            if (prefix === null) {
+                plageMatricules.value = 'Aucune plage disponible';
+            } else if (!plageDisponible(prefix)) {
+                plageMatricules.value = prefix + ' à ' + (prefix + 999) + ' — déjà utilisée';
+            } else {
+                plageMatricules.value = prefix + ' à ' + (prefix + 999);
+            }
+        }
+
+        nomDepartement.addEventListener('input', actualiserPlageMatricules);
+        actualiserPlageMatricules();
+    </script>
+<?php endif; ?>
+
 <?php if ($type === 'parcours'): ?>
     <script>
         const parcoursOptions = <?= json_encode($parcoursOptions, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const departementSelect = document.getElementById('departement_id');
         const nomParcoursSelect = document.getElementById('nom');
+        const nomParcoursLibre = document.getElementById('nom_libre');
+        const nomCatalogueGroup = document.getElementById('nom-catalogue-group');
+        const nomLibreGroup = document.getElementById('nom-libre-group');
         const codeInput = document.getElementById('code');
+
+        function actualiserModeParcours() {
+            const parcoursLibre = departementSelect.selectedOptions[0]?.dataset.custom === '1';
+            nomCatalogueGroup.hidden = parcoursLibre;
+            nomParcoursSelect.disabled = parcoursLibre;
+            nomLibreGroup.hidden = !parcoursLibre;
+            nomParcoursLibre.disabled = !parcoursLibre;
+            nomParcoursLibre.required = parcoursLibre;
+            codeInput.readOnly = !parcoursLibre;
+        }
 
         function afficherCodeParcours() {
             const optionsParcours = parcoursOptions[departementSelect.value] || {};
@@ -422,6 +613,7 @@ require_once '../includes/header.php';
         }
 
         departementSelect.addEventListener('change', () => {
+            actualiserModeParcours();
             nomParcoursSelect.innerHTML = '';
             codeInput.value = '';
             const optionInitiale = document.createElement('option');
@@ -438,6 +630,8 @@ require_once '../includes/header.php';
         });
 
         nomParcoursSelect.addEventListener('change', afficherCodeParcours);
+        actualiserModeParcours();
+        afficherCodeParcours();
     </script>
 <?php endif; ?>
 

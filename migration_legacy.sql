@@ -22,7 +22,7 @@ FROM (
                 WHEN 'droit' THEN 'Droit'
                 WHEN 'communication' THEN 'Communication'
                 WHEN 'théologie' THEN 'Théologie'
-                ELSE COALESCE(NULLIF(TRIM(filiere), ''), 'Non renseigné')
+                ELSE 'Non renseigné'
             END AS nom
         FROM etudiants
     ) normalized
@@ -107,7 +107,7 @@ JOIN departements d
         WHEN 'droit' THEN 'Droit'
         WHEN 'communication' THEN 'Communication'
         WHEN 'théologie' THEN 'Théologie'
-        ELSE COALESCE(NULLIF(TRIM(e.filiere), ''), 'Non renseigné')
+        ELSE 'Non renseigné'
     END
 WHERE NOT EXISTS (
     SELECT 1

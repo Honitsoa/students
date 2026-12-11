@@ -23,13 +23,18 @@ Nom, prénom, email, département et parcours sont obligatoires. Le matricule es
 
 ## Mise à niveau
 
-- Nouvelle installation: exécuter `database.sql` (inclut 20 dossiers d’exemple).
+- Nouvelle installation: exécuter `database.sql` (inclut 20 dossiers d’exemple et le département Nursing).
 - Ancienne base avec `etudiants` et `utilisateurs`: sauvegarder d’abord les données, puis créer le nouveau schéma dans une base vide avant d’y importer la table `etudiants` et d’exécuter `migration_legacy.sql`. Les anciennes tables restent conservées comme archive; les dossiers sont copiés vers `students`.
 - Base ayant déjà reçu le premier schéma à quatre tables: exécuter `migration_v2.sql` une seule fois.
 - Base existante utilisant le schéma v2: exécuter `migration_v3.sql` une seule fois. Ne réimportez pas `database.sql` sur une base déjà créée.
 - Base existante après `migration_v3.sql`: exécuter `migration_v4.sql` une seule fois pour retirer le département `sahazatsiory` s’il n’a aucun parcours, et configurer Théologie avec les parcours Biblique et Pastorale.
 - Base existante après `migration_v4.sql`: exécuter `migration_v5.sql` une seule fois pour ajouter le type inscription/réinscription à l’historique annuel.
+- Base existante après `migration_v5.sql`: exécuter `migration_v6.sql` une seule fois pour ajouter la corbeille des étudiants.
+- Base existante après `migration_v6.sql`: exécuter `migration_v7.sql` une seule fois pour ajouter Nursing avec la plage de matricules `6000–6999`.
+- Base existante après `migration_v7.sql`: exécuter `migration_v8.sql` une seule fois pour ajouter Langue Anglaise avec la plage de matricules `7000–7999` et réattribuer les matricules actuels des étudiants concernés.
+- Base existante après `migration_v8.sql`: exécuter `migration_v9.sql` une seule fois pour ajouter la corbeille des départements, parcours et utilisateurs.
+- Base existante après `migration_v9.sql`: exécuter `migration_v10.sql` une seule fois pour ajouter le parcours « Anglais » au département « Langue Anglaise ».
 
 Le premier compte créé avec `register.php` reçoit le rôle administrateur. Les autres comptes et leurs rôles se gèrent dans l’espace d’administration. Les paramètres PDO peuvent être définis avec `DB_HOST`, `DB_NAME`, `DB_USER` et `DB_PASSWORD`; par défaut, le projet utilise le compte local `root` sans mot de passe.
 
-Les préfixes des matricules se règlent dans la gestion des départements. Les valeurs initiales sont 30000 pour Informatique et 10000 pour Théologie. La première inscription est créée en même temps que le dossier étudiant; les réinscriptions ultérieures gardent le même matricule.
+Les préfixes des matricules se règlent dans la gestion des départements. Nursing utilise la plage `6000–6999`; Langue Anglaise utilise la plage `7000–7999`; les autres départements utilisent une plage de 1000 numéros à partir de leur préfixe. La première inscription est créée en même temps que le dossier étudiant; les réinscriptions ultérieures gardent le même matricule.

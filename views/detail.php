@@ -23,7 +23,8 @@ try {
              FROM students s
              JOIN parcours p ON p.id = s.parcours_id
              JOIN departements d ON d.id = p.departement_id
-             WHERE s.id = :id"
+             WHERE s.id = :id AND s.deleted_at IS NULL
+               AND p.deleted_at IS NULL AND d.deleted_at IS NULL"
     );
     $stmt->execute(['id' => $id]);
     $etudiant = $stmt->fetch();

@@ -4,7 +4,7 @@ START TRANSACTION;
 
 DELETE d
 FROM departements AS d
-WHERE d.nom = 'sahazatsiory'
+WHERE d.nom NOT IN ('Théologie', 'Gestion', 'Informatique', 'Droit', 'Communication')
   AND NOT EXISTS (
       SELECT 1
       FROM parcours AS p

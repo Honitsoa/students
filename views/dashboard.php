@@ -19,9 +19,12 @@ try {
         "SELECT COUNT(*) AS total,
                 SUM(CASE WHEN sexe = 'Féminin' THEN 1 ELSE 0 END) AS femmes,
                 SUM(CASE WHEN sexe = 'Masculin' THEN 1 ELSE 0 END) AS hommes,
-                (SELECT COUNT(*) FROM inscriptions
-                 WHERE date_inscription >= DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')) AS ce_mois
-         FROM students"
+                (SELECT COUNT(*) FROM inscriptions i
+                 JOIN students si ON si.id = i.student_id
+                 WHERE si.deleted_at IS NULL
+                   AND i.date_inscription >= DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')) AS ce_mois
+         FROM students
+         WHERE deleted_at IS NULL"
     );
     $statsRow = $stmtStats->fetch();
     $stats = [
@@ -32,17 +35,20 @@ try {
     ];
 
     $statsParDepartement = $pdo->query(
-        "SELECT d.nom, COUNT(s.id) AS total
+        "SELECT d.id, d.nom, COUNT(s.id) AS total
          FROM departements d
-         LEFT JOIN parcours p ON p.departement_id = d.id
-         LEFT JOIN students s ON s.parcours_id = p.id
+         LEFT JOIN parcours p ON p.departement_id = d.id AND p.deleted_at IS NULL
+         LEFT JOIN students s ON s.parcours_id = p.id AND s.deleted_at IS NULL
+         WHERE d.deleted_at IS NULL
          GROUP BY d.id, d.nom
+         HAVING COUNT(s.id) > 0
          ORDER BY d.nom"
     )->fetchAll();
 
     $statsParNiveau = $pdo->query(
         "SELECT COALESCE(NULLIF(niveau, ''), 'Non renseigné') AS nom, COUNT(*) AS total
          FROM students
+         WHERE deleted_at IS NULL
          GROUP BY COALESCE(NULLIF(niveau, ''), 'Non renseigné')
          ORDER BY nom"
     )->fetchAll();
@@ -112,13 +118,15 @@ require_once '../includes/header.php';
             </div>
             <?php foreach ($statsParDepartement as $departementStat): ?>
                 <?php $pourcentage = $stats['total'] > 0 ? (int)round($departementStat['total'] * 100 / $stats['total']) : 0; ?>
-                <div class="statistic-row">
+                <a class="statistic-row department-stat-row"
+                   href="liste.php?departement_id=<?= (int)$departementStat['id'] ?>"
+                   title="Afficher les étudiants du département <?= e($departementStat['nom']) ?>">
                     <div class="statistic-label">
                         <span><?= e($departementStat['nom']) ?></span>
                         <strong><?= (int)$departementStat['total'] ?></strong>
                     </div>
                     <div class="statistic-track"><span style="width: <?= $pourcentage ?>%"></span></div>
-                </div>
+                </a>
             <?php endforeach; ?>
             <?php if (!$statsParDepartement): ?>
                 <p class="empty-message">Aucun département enregistré.</p>

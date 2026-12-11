@@ -34,7 +34,7 @@ function currentAcademicYear(): string
 
 function nextStudentMatricule(PDO $pdo, int $departementId, bool $lock = false): string
 {
-    $departmentSql = 'SELECT matricule_prefix FROM departements WHERE id = :id';
+    $departmentSql = 'SELECT matricule_prefix FROM departements WHERE id = :id AND deleted_at IS NULL';
     if ($lock) {
         $departmentSql .= ' FOR UPDATE';
     }
@@ -47,15 +47,18 @@ function nextStudentMatricule(PDO $pdo, int $departementId, bool $lock = false):
         throw new RuntimeException('Le département sélectionné est introuvable.');
     }
 
-    $ranges = [
-        10000 => 10999,
-        20000 => 20999,
-        30000 => 30999,
-        40000 => 40999,
-        50000 => 50999
-    ];
     $start = (int)$prefix;
-    if (!isset($ranges[$start])) {
+    if ($start === 6000) {
+        $end = 6999;
+    } elseif ($start === 7000) {
+        $end = 7999;
+    } elseif ($start === 8000) {
+        $end = 8999;
+    } elseif ($start === 9000) {
+        $end = 9999;
+    } elseif ($start >= 10000 && $start <= 99000) {
+        $end = $start + 999;
+    } else {
         throw new RuntimeException('Aucune plage de matricules valide n’est définie pour ce département.');
     }
 
@@ -64,18 +67,20 @@ function nextStudentMatricule(PDO $pdo, int $departementId, bool $lock = false):
          FROM students s
          JOIN parcours p ON p.id = s.parcours_id
          WHERE p.departement_id = :departement_id
+           AND p.deleted_at IS NULL
+           AND s.deleted_at IS NULL
            AND s.numero_matricule REGEXP '^[0-9]+$'
            AND CAST(s.numero_matricule AS UNSIGNED) BETWEEN :start AND :end"
     );
     $stmt->execute([
         'departement_id' => $departementId,
         'start' => $start,
-        'end' => $ranges[$start]
+        'end' => $end
     ]);
     $lastNumber = $stmt->fetchColumn();
     $nextNumber = max($start, (int)$lastNumber + 1);
 
-    if ($nextNumber > $ranges[$start]) {
+    if ($nextNumber > $end) {
         throw new RuntimeException('La plage de matricules de ce département est complète.');
     }
 

@@ -10,7 +10,7 @@ $anneeSaisie = currentAcademicYear();
 $etudiantSaisi = '';
 $parcoursSaisi = '';
 $niveauSaisi = '';
-$typeInscriptionSaisi = '';
+$typeInscriptionAffiche = '';
 
 function e($value): string
 {
@@ -23,27 +23,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $parcoursId = filter_var($_POST['parcours_id'] ?? null, FILTER_VALIDATE_INT);
     $annee = is_string($_POST['annee_academique'] ?? null) ? trim($_POST['annee_academique']) : '';
     $niveau = is_string($_POST['niveau'] ?? null) ? trim($_POST['niveau']) : '';
-    $typeInscription = is_string($_POST['type_inscription'] ?? null)
-        ? trim($_POST['type_inscription'])
-        : '';
     $anneeSaisie = $annee;
     $etudiantSaisi = is_string($_POST['student_id'] ?? null) ? $_POST['student_id'] : '';
     $parcoursSaisi = is_string($_POST['parcours_id'] ?? null) ? $_POST['parcours_id'] : '';
     $niveauSaisi = $niveau;
-    $typeInscriptionSaisi = $typeInscription;
+    $typeInscriptionAffiche = $niveau === ''
+        ? ''
+        : ($niveau === 'L1' ? 'Inscription' : 'Réinscription');
     $anneeValide = preg_match('/^(\d{4})-(\d{4})$/', $annee, $anneeParts)
         && (int)$anneeParts[2] === (int)$anneeParts[1] + 1;
 
     if (!$studentId || !$parcoursId || !$anneeValide) {
         $erreur = 'Sélectionnez un étudiant, un parcours et une année académique valide.';
-    } elseif ($niveau !== '' && !in_array($niveau, ['L1', 'L2', 'L3', 'M1', 'M2'], true)) {
+    } elseif (!in_array($niveau, ['L1', 'L2', 'L3', 'M1', 'M2'], true)) {
         $erreur = 'Le niveau sélectionné est invalide.';
-    } elseif (!in_array($typeInscription, ['inscription', 'reinscription'], true)) {
-        $erreur = 'Choisissez un type d’opération valide.';
     } else {
         try {
             $pdo->beginTransaction();
-            $student = $pdo->prepare('SELECT id FROM students WHERE id = :id FOR UPDATE');
+            $student = $pdo->prepare('SELECT id FROM students WHERE id = :id AND deleted_at IS NULL FOR UPDATE');
             $student->execute(['id' => $studentId]);
             if (!$student->fetch()) {
                 throw new RuntimeException('L’étudiant sélectionné est introuvable.');
@@ -61,7 +58,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
             }
 
-            $pathway = $pdo->prepare('SELECT id FROM parcours WHERE id = :id');
+            $typeInscription = $niveau === 'L1' ? 'inscription' : 'reinscription';
+
+            $pathway = $pdo->prepare('SELECT id FROM parcours WHERE id = :id AND deleted_at IS NULL');
             $pathway->execute(['id' => $parcoursId]);
             if (!$pathway->fetch()) {
                 throw new RuntimeException('Le parcours sélectionné est introuvable.');
@@ -108,14 +107,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 try {
     $students = $pdo->query(
-        'SELECT id, numero_matricule, nom, prenom FROM students ORDER BY nom, prenom'
+        'SELECT id, numero_matricule, nom, prenom FROM students WHERE deleted_at IS NULL ORDER BY nom, prenom'
     )->fetchAll();
     $pathways = $pdo->query(
         'SELECT p.id, p.nom, d.nom AS departement FROM parcours p
-         JOIN departements d ON d.id = p.departement_id ORDER BY d.nom, p.nom'
+         JOIN departements d ON d.id = p.departement_id
+         WHERE p.deleted_at IS NULL AND d.deleted_at IS NULL
+         ORDER BY d.nom, p.nom'
     )->fetchAll();
     $anneesInscriptionParEtudiant = [];
-    foreach ($pdo->query('SELECT student_id, annee_academique FROM inscriptions') as $inscriptionExistante) {
+    foreach ($pdo->query('SELECT i.student_id, i.annee_academique
+                          FROM inscriptions i
+                          JOIN students si ON si.id = i.student_id
+                          WHERE si.deleted_at IS NULL') as $inscriptionExistante) {
         $anneesInscriptionParEtudiant[(string)$inscriptionExistante['student_id']][] = $inscriptionExistante['annee_academique'];
     }
 
@@ -125,10 +129,11 @@ try {
             FROM inscriptions i
             JOIN students s ON s.id = i.student_id
             JOIN parcours p ON p.id = i.parcours_id
-            JOIN departements d ON d.id = p.departement_id';
+            JOIN departements d ON d.id = p.departement_id
+            WHERE s.deleted_at IS NULL AND p.deleted_at IS NULL AND d.deleted_at IS NULL';
     if ($search !== '') {
-        $sql .= ' WHERE s.nom LIKE :nom OR s.prenom LIKE :prenom
-                  OR s.numero_matricule LIKE :matricule OR i.annee_academique LIKE :annee';
+        $sql .= ' AND (s.nom LIKE :nom OR s.prenom LIKE :prenom
+                  OR s.numero_matricule LIKE :matricule OR i.annee_academique LIKE :annee)';
     }
     $sql .= ' ORDER BY i.annee_academique DESC, s.nom, s.prenom';
     $stmt = $pdo->prepare($sql);
@@ -190,6 +195,14 @@ require_once '../includes/header.php';
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
         <div class="form-group">
+            <label for="student-search">Rechercher un étudiant</label>
+            <input id="student-search" type="search" placeholder="Nom, prénom ou matricule"
+                   aria-describedby="student-search-help">
+            <small id="student-search-help" class="field-help" aria-live="polite">
+                <?= count($students) ?> étudiant(s) disponible(s).
+            </small>
+        </div>
+        <div class="form-group">
             <label for="student_id">Étudiant</label>
             <select id="student_id" name="student_id" required>
                 <option value="">Choisir un étudiant</option>
@@ -223,8 +236,8 @@ require_once '../includes/header.php';
         </div>
         <div class="form-group">
             <label for="niveau">Niveau</label>
-            <select id="niveau" name="niveau">
-                <option value="" <?= $niveauSaisi === '' ? 'selected' : '' ?>>Non renseigné</option>
+            <select id="niveau" name="niveau" required>
+                <option value="" <?= $niveauSaisi === '' ? 'selected' : '' ?>>Choisir un niveau</option>
                 <?php foreach (['L1', 'L2', 'L3', 'M1', 'M2'] as $level): ?>
                     <option value="<?= e($level) ?>" <?= $niveauSaisi === $level ? 'selected' : '' ?>>
                         <?= e($level) ?>
@@ -234,11 +247,9 @@ require_once '../includes/header.php';
         </div>
         <div class="form-group">
             <label for="type_inscription">Type d’opération</label>
-            <select id="type_inscription" name="type_inscription" required>
-                <option value="">Choisir un type d’opération</option>
-                <option value="inscription" <?= $typeInscriptionSaisi === 'inscription' ? 'selected' : '' ?>>Inscription</option>
-                <option value="reinscription" <?= $typeInscriptionSaisi === 'reinscription' ? 'selected' : '' ?>>Réinscription</option>
-            </select>
+            <input id="type_inscription" type="text" value="<?= e($typeInscriptionAffiche) ?>"
+                   placeholder="Choisissez un niveau" readonly>
+            <small class="field-help">L1 : Inscription ; L2, L3, M1, M2 : Réinscription.</small>
         </div>
         <div class="form-buttons full-width">
             <button type="submit" class="btn btn-primary">Enregistrer l’inscription</button>
@@ -251,9 +262,41 @@ require_once '../includes/header.php';
         $anneesDisponibles,
         JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
     ) ?>;
+    const rechercheEtudiant = document.getElementById('student-search');
+    const aideRechercheEtudiant = document.getElementById('student-search-help');
     const etudiantSelect = document.getElementById('student_id');
+    const optionsEtudiants = Array.from(etudiantSelect.options).filter(option => option.value !== '');
     const anneeInput = document.getElementById('annee_academique');
     const anneeHelp = document.getElementById('annee-help');
+    const niveauSelect = document.getElementById('niveau');
+    const typeInscriptionInput = document.getElementById('type_inscription');
+
+    function normaliserRecherche(valeur) {
+        return valeur.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+    }
+
+    rechercheEtudiant.addEventListener('input', () => {
+        const recherche = normaliserRecherche(rechercheEtudiant.value.trim());
+        let nombreResultats = 0;
+
+        optionsEtudiants.forEach(option => {
+            const correspond = normaliserRecherche(option.textContent).includes(recherche);
+            option.hidden = !correspond;
+            if (correspond) {
+                nombreResultats++;
+            }
+        });
+
+        aideRechercheEtudiant.textContent = recherche === ''
+            ? `${nombreResultats} étudiant(s) disponible(s).`
+            : `${nombreResultats} étudiant(s) trouvé(s).`;
+    });
+
+    function actualiserTypeInscription() {
+        typeInscriptionInput.value = niveauSelect.value === ''
+            ? ''
+            : (niveauSelect.value === 'L1' ? 'Inscription' : 'Réinscription');
+    }
 
     etudiantSelect.addEventListener('change', () => {
         const anneeProposee = anneesDisponibles[etudiantSelect.value];
@@ -265,6 +308,11 @@ require_once '../includes/header.php';
             anneeHelp.textContent = 'Choisissez un étudiant pour proposer sa prochaine année académique disponible.';
         }
     });
+    niveauSelect.addEventListener('change', actualiserTypeInscription);
+
+    if (etudiantSelect.value !== '' || niveauSelect.value !== '') {
+        actualiserTypeInscription();
+    }
 </script>
 
 <section class="panel">

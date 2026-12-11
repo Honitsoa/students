@@ -15,7 +15,7 @@ if (!$id) {
 }
 
 try {
-    $stmt = $pdo->prepare("SELECT * FROM students WHERE id = :id");
+    $stmt = $pdo->prepare("SELECT * FROM students WHERE id = :id AND deleted_at IS NULL");
     $stmt->execute(['id' => $id]);
     $etudiant = $stmt->fetch();
 } catch (PDOException $e) {
@@ -33,10 +33,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrfToken($_POST['csrf_token'] ?? null);
 
     try {
-        $stmt = $pdo->prepare("DELETE FROM students WHERE id = :id");
+        $stmt = $pdo->prepare("UPDATE students SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id AND deleted_at IS NULL");
         $stmt->execute(['id' => $id]);
-
-        deleteStudentPhoto($etudiant['photo'] ?? null);
 
         header('Location: liste.php?suppression=success');
         exit;
@@ -78,7 +76,7 @@ require_once '../includes/header.php';
     </p>
 
     <p class="warning-text">
-        Cette opération est définitive.
+        L’étudiant sera déplacé dans la corbeille. Vous pourrez le restaurer ou le supprimer définitivement.
     </p>
 
     <form method="POST" class="form-buttons">

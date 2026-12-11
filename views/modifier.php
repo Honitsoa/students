@@ -23,17 +23,19 @@ try {
             "SELECT s.*, p.departement_id
              FROM students s
              JOIN parcours p ON p.id = s.parcours_id
-             WHERE s.id = :id"
+             JOIN departements d ON d.id = p.departement_id
+             WHERE s.id = :id AND s.deleted_at IS NULL
+               AND p.deleted_at IS NULL AND d.deleted_at IS NULL"
     );
     $stmt->execute(['id' => $id]);
     $etudiant = $stmt->fetch();
 
     $departements = $pdo->query(
-            "SELECT id, nom FROM departements ORDER BY nom"
+            "SELECT id, nom FROM departements WHERE deleted_at IS NULL ORDER BY nom"
     )->fetchAll();
 
     $parcoursRows = $pdo->query(
-            "SELECT id, departement_id, nom FROM parcours ORDER BY nom"
+            "SELECT id, departement_id, nom FROM parcours WHERE deleted_at IS NULL ORDER BY nom"
     )->fetchAll();
 } catch (PDOException $e) {
     error_log($e->getMessage());
@@ -116,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $check = $pdo->prepare(
                     "SELECT id FROM students
-                 WHERE email = :email AND id != :id"
+                 WHERE email = :email AND id != :id AND deleted_at IS NULL"
             );
 
             $check->execute([

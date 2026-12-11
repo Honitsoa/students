@@ -2,17 +2,26 @@
 
 require_once '../config/auth.php';
 require_once '../config/database.php';
+require_once '../includes/student_helpers.php';
 
 $recherche = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$anneeAcademique = currentAcademicYear();
+$departementId = filter_input(INPUT_GET, 'departement_id', FILTER_VALIDATE_INT);
+$departementId = $departementId && $departementId > 0 ? $departementId : null;
 $where = '';
 $searchParams = [];
 
+if ($departementId !== null) {
+    $where = 'AND d.id = :departement_id';
+    $searchParams['departement_id'] = $departementId;
+}
+
 if ($recherche !== '') {
-    $where = "WHERE s.nom LIKE :nom OR s.prenom LIKE :prenom OR s.email LIKE :email
+    $where .= " AND (s.nom LIKE :nom OR s.prenom LIKE :prenom OR s.email LIKE :email
               OR d.nom LIKE :departement OR p.nom LIKE :parcours
-              OR s.numero_matricule LIKE :matricule";
+              OR s.numero_matricule LIKE :matricule)";
     $mot = '%' . $recherche . '%';
-    $searchParams = [
+    $searchParams += [
         'nom' => $mot,
         'prenom' => $mot,
         'email' => $mot,
@@ -31,19 +40,36 @@ if ($temporaryFile === false) {
 try {
     $stmt = $pdo->prepare(
         "SELECT s.numero_matricule, s.nom, s.prenom, s.email, s.telephone,
-                d.nom AS departement, p.nom AS parcours, s.niveau, s.photo
+                d.nom AS departement, p.nom AS parcours,
+                CASE i.type_inscription
+                    WHEN 'inscription' THEN 'Inscription'
+                    WHEN 'reinscription' THEN 'Réinscription'
+                    ELSE 'Non inscrit'
+                END AS type_inscription,
+                s.niveau, s.photo
          FROM students s
          JOIN parcours p ON p.id = s.parcours_id
          JOIN departements d ON d.id = p.departement_id
+         LEFT JOIN inscriptions i
+            ON i.student_id = s.id AND i.annee_academique = :annee_academique
+         WHERE s.deleted_at IS NULL AND p.deleted_at IS NULL AND d.deleted_at IS NULL
          $where
          ORDER BY s.id DESC"
     );
-    $stmt->execute($searchParams);
+    $stmt->bindValue(':annee_academique', $anneeAcademique, PDO::PARAM_STR);
+    foreach ($searchParams as $key => $value) {
+        $stmt->bindValue(
+            ':' . $key,
+            $value,
+            is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR
+        );
+    }
+    $stmt->execute();
 
     if (fwrite($temporaryFile, "\xEF\xBB\xBF") !== 3) {
         throw new RuntimeException('Impossible d’écrire le fichier CSV.');
     }
-    if (fputcsv($temporaryFile, ['Matricule', 'Nom', 'Prénom', 'Email', 'Téléphone', 'Département', 'Parcours', 'Niveau', 'Photo'], ',', '"', '') === false) {
+    if (fputcsv($temporaryFile, ['Matricule', 'Nom', 'Prénom', 'Email', 'Téléphone', 'Département', 'Parcours', 'Inscription (' . $anneeAcademique . ')', 'Niveau', 'Photo'], ',', '"', '') === false) {
         throw new RuntimeException('Impossible d’écrire les en-têtes du fichier CSV.');
     }
 
@@ -57,6 +83,7 @@ try {
             'telephone',
             'departement',
             'parcours',
+            'type_inscription',
             'niveau',
             'photo'
         ] as $champ) {
